@@ -18,6 +18,12 @@ type MIME struct {
 	children  []*MIME
 }
 
+var (
+	plainCharsetMIMEs = charsetMIMEs("text/plain")
+	htmlCharsetMIMEs  = charsetMIMEs("text/html")
+	xmlCharsetMIMEs   = charsetMIMEs("text/xml")
+)
+
 func (m *MIME) String() string {
 	return m.mime
 }
@@ -69,12 +75,12 @@ func (m *MIME) alias(aliases ...string) *MIME {
 }
 
 func (m *MIME) match(in []byte, readLimit uint32) *MIME {
-	m, detectedCharset := m.matchType(in, readLimit)
-	if detectedCharset == "" {
+	m, mediaType := m.matchType(in, readLimit)
+	if mediaType == "" {
 		return m
 	}
 
-	return m.cloneHierarchy(detectedCharset)
+	return m.cloneHierarchy(mediaType)
 }
 
 func (m *MIME) matchType(in []byte, readLimit uint32) (*MIME, string) {
@@ -84,21 +90,26 @@ func (m *MIME) matchType(in []byte, readLimit uint32) (*MIME, string) {
 		}
 	}
 
-	var detectedCharset string
+	var label string
+	var raw []byte
+	var known map[string]string
 	switch m.mime {
 	case "text/plain":
-		detectedCharset = charset.FromPlain(in[:min(len(in), 1024)])
+		label = charset.FromPlain(in[:min(len(in), 1024)])
+		known = plainCharsetMIMEs
 	case "text/html":
-		detectedCharset = charset.FromHTML(in[:min(len(in), 1024)])
+		label, raw = charset.FromHTML(in[:min(len(in), 1024)])
+		known = htmlCharsetMIMEs
 	case "text/xml":
-		detectedCharset = charset.FromXML(in[:min(len(in), 1024)])
+		label, raw = charset.FromXML(in[:min(len(in), 1024)])
+		known = xmlCharsetMIMEs
 	}
 
-	if m == root || detectedCharset == "" {
+	if m == root || label == "" && len(raw) == 0 {
 		return m, ""
 	}
 
-	return m, detectedCharset
+	return m, mimeWithCharset(m.mime, label, raw, known)
 }
 
 func (m *MIME) flatten() []*MIME {
@@ -128,7 +139,7 @@ func (m *MIME) hierarchy() string {
 	return strings.TrimPrefix(h.String(), ">")
 }
 
-func (m *MIME) cloneHierarchy(charset string) *MIME {
+func (m *MIME) cloneHierarchy(mediaType string) *MIME {
 	n := 0
 	for p := m; p != nil; p = p.parent {
 		n++
@@ -146,10 +157,7 @@ func (m *MIME) cloneHierarchy(charset string) *MIME {
 		}
 	}
 
-	if charset != "" {
-		nodes[0].mime = mimeWithCharset(nodes[0].mime, charset)
-	}
-
+	nodes[0].mime = mediaType
 	return &nodes[0]
 }
 
@@ -192,8 +200,18 @@ func (m *MIME) Extend(detector func(raw []byte, limit uint32) bool, mime, extens
 	mu.Unlock()
 }
 
-func mimeWithCharset(mime, charset string) string {
-	if charset == "utf-8" {
+func charsetMIMEs(mediaType string) map[string]string {
+	labels := [...]string{"UTF-8", "utf-16le", "utf-16be", "utf-32le", "utf-32be", "iso-8859-1", "ISO-8859-1", "windows-1252"}
+	types := make(map[string]string, len(labels))
+	for _, label := range labels {
+		types[label] = mediaType + "; charset=" + label
+	}
+
+	return types
+}
+
+func mimeWithCharset(mime, label string, raw []byte, known map[string]string) string {
+	if label == "utf-8" || string(raw) == "utf-8" {
 		switch mime {
 		case "text/plain":
 			return "text/plain; charset=utf-8"
@@ -204,5 +222,17 @@ func mimeWithCharset(mime, charset string) string {
 		}
 	}
 
-	return mime + "; charset=" + charset
+	if len(raw) != 0 {
+		if mediaType := known[string(raw)]; mediaType != "" {
+			return mediaType
+		}
+
+		return mime + "; charset=" + string(raw)
+	}
+
+	if mediaType := known[label]; mediaType != "" {
+		return mediaType
+	}
+
+	return mime + "; charset=" + label
 }

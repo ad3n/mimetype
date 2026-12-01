@@ -41,6 +41,35 @@ func TestDetectTypeLargeLimit(t *testing.T) {
 	}
 }
 
+func TestDetectTypeCharsetAllocations(t *testing.T) {
+	longLabel := strings.Repeat("CuStOm", 16)
+	for _, tc := range []struct {
+		name, input, want string
+		allocs            float64
+	}{
+		{"Latin-1", "caf\xe9 noir", "text/plain; charset=iso-8859-1", 0},
+		{"UTF-16LE BOM", "\xff\xfe<\x00?\x00x\x00m\x00l\x00 \x00", "text/xml; charset=utf-16le", 0},
+		{"UTF-16BE BOM", "\xfe\xff\x00<\x00?\x00x\x00m\x00l\x00 ", "text/xml; charset=utf-16be", 0},
+		{"HTML uppercase", `<!DOCTYPE html><meta charset="UTF-8">`, "text/html; charset=UTF-8", 0},
+		{"XML custom", `<?xml encoding="private-encoding"?><a/>`, "text/xml; charset=private-encoding", 1},
+		{"XML long custom", `<?xml encoding="` + longLabel + `"?><a/>`, "text/xml; charset=" + longLabel, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := []byte(tc.input)
+			var got string
+			allocs := testing.AllocsPerRun(100, func() { got, _ = DetectType(data) })
+			if got != tc.want || allocs != tc.allocs {
+				t.Fatalf("got %q with %g allocs, want %q with %g allocs", got, allocs, tc.want, tc.allocs)
+			}
+
+			clear(data)
+			if got != tc.want {
+				t.Fatalf("retained result changed to %q", got)
+			}
+		})
+	}
+}
+
 func TestDetectReaderTypeError(t *testing.T) {
 	wantErr := errors.New("read failed")
 	mediaType, extension, err := DetectReaderType(&allocationErrorReader{err: wantErr})
@@ -138,6 +167,9 @@ func BenchmarkDetectType(b *testing.B) {
 		{"Text", []byte("hello world")},
 		{"HTML", []byte("<!DOCTYPE html><html><head><meta CHARSET=\"utf-8\"></head><body>hello</body></html>")},
 		{"XML", []byte(`<?xml version="1.0"?><a/>`)},
+		{"XMLUTF16", []byte("\xff\xfe<\x00?\x00x\x00m\x00l\x00 \x00")},
+		{"XMLCustom", []byte(`<?xml encoding="private-encoding"?><a/>`)},
+		{"HTMLLong", []byte("<!DOCTYPE html>" + strings.Repeat(" ", 800) + `<meta charset="UTF-8">`)},
 		{"JSON", []byte(`{"key":"value"}`)},
 	} {
 		b.Run(tc.name, func(b *testing.B) {

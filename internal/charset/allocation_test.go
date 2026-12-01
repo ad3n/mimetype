@@ -11,17 +11,8 @@ func TestHTMLAttributeTracking(t *testing.T) {
 		{`<meta ignored="x" IGNORED="y" charset="CuStOm">`, "CuStOm"},
 		{`<meta charſet="utf-8">`, ""},
 	} {
-		if got := fromHTML([]byte(tc.input)); got != tc.want {
+		if got := string(fromHTML([]byte(tc.input))); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.input, got, tc.want)
 		}
-	}
-}
-
-func TestCharsetStringOwnsUnknownInput(t *testing.T) {
-	raw := []byte("CuStOm")
-	got := charsetString(raw)
-	clear(raw)
-	if got != "CuStOm" {
-		t.Fatalf("charset changed: %q", got)
 	}
 }

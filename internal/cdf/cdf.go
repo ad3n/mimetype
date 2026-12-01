@@ -347,9 +347,14 @@ func (c *cdf) detectFromSummary(streamName string) (CDFType, bool) {
 		return CDFTypeGeneric, false
 	}
 
-	var appBuf [64]byte
-	if app := summaryAppName(raw, appBuf[:]); len(app) > 0 {
-		if t, ok := lookupSubstring(app, app2type); ok {
+	if name, step := summaryAppName(raw); len(name) != 0 {
+		var appBuf [64]byte
+		dst := appBuf[:]
+		if size := len(name) / step; size > len(dst) {
+			dst = c.buffer(size)
+		}
+
+		if t, ok := lookupSubstring(printableLowBytes(name, step, dst), app2type); ok {
 			return t, true
 		}
 	}
@@ -690,21 +695,21 @@ func (c *cdf) userStream(name string) ([]byte, bool) {
 	return nil, false
 }
 
-func summaryAppName(stream, dst []byte) []byte {
+func summaryAppName(stream []byte) ([]byte, int) {
 	if len(stream) < sectionDeclOffset+20 {
-		return nil
+		return nil, 0
 	}
 
 	sdOff := binary.LittleEndian.Uint32(stream[sectionDeclOffset+16:])
 	if uint64(sdOff)+8 > uint64(len(stream)) {
-		return nil
+		return nil, 0
 	}
 
 	section := stream[sdOff:]
 	shLen := binary.LittleEndian.Uint32(section[0:])
 	nProps := binary.LittleEndian.Uint32(section[4:])
 	if uint64(shLen) > uint64(len(section)) || nProps > 1<<16 || 8+8*nProps > shLen {
-		return nil
+		return nil, 0
 	}
 
 	for i := range nProps {
@@ -716,12 +721,12 @@ func summaryAppName(stream, dst []byte) []byte {
 
 		off := binary.LittleEndian.Uint32(section[base+4:])
 		if uint64(off)+8 > uint64(shLen) {
-			return nil
+			return nil, 0
 		}
 
 		typ := binary.LittleEndian.Uint32(section[off:])
 		if typ&typeVector != 0 {
-			return nil
+			return nil, 0
 		}
 
 		step := uint32(0)
@@ -731,28 +736,24 @@ func summaryAppName(stream, dst []byte) []byte {
 		case typeStringWide:
 			step = 2
 		default:
-			return nil
+			return nil, 0
 		}
 
 		slen := binary.LittleEndian.Uint32(section[off+4:])
 		start := uint64(off) + 8
 		end := start + uint64(slen)*uint64(step)
 		if end > uint64(shLen) {
-			return nil
+			return nil, 0
 		}
 
-		return printableLowBytes(section[start:end], int(step), dst)
+		return section[start:end], int(step)
 	}
 
-	return nil
+	return nil, 0
 }
 
 func printableLowBytes(b []byte, step int, dst []byte) []byte {
 	out := dst[:0]
-	if cap(out) < len(b)/step {
-		out = make([]byte, 0, len(b)/step)
-	}
-
 	for i := 0; i+step <= len(b); i += step {
 		c := b[i]
 		if c == 0 {

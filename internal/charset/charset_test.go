@@ -83,7 +83,7 @@ var fromHTMLTestCases = []struct {
 func TestFromHTML(t *testing.T) {
 	for _, tc := range fromHTMLTestCases {
 		t.Run(tc.in, func(t *testing.T) {
-			got := fromHTML([]byte(tc.in))
+			got := string(fromHTML([]byte(tc.in)))
 			if got != tc.out {
 				t.Errorf("got: %s, want: %s", got, tc.out)
 			}
@@ -136,7 +136,7 @@ var fromXMLTestCases = []struct {
 func TestFromXML(t *testing.T) {
 	for _, tc := range fromXMLTestCases {
 		t.Run(tc.in, func(t *testing.T) {
-			got := fromXML([]byte(tc.in))
+			got := string(fromXML([]byte(tc.in)))
 			if got != tc.out {
 				t.Errorf("got: %s, want: %s", got, tc.out)
 			}
@@ -149,7 +149,7 @@ func FuzzFromXML(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, d []byte) {
-		if charset := FromXML(d); charset == "" {
+		if label, raw := FromXML(d); label == "" && len(raw) == 0 {
 			t.Skip()
 		}
 	})

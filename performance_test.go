@@ -6,14 +6,14 @@ import (
 )
 
 func TestCloneHierarchyIsolation(t *testing.T) {
-	for _, charset := range []string{"", "utf-8", "windows-1252"} {
-		t.Run(charset, func(t *testing.T) {
+	for _, mediaType := range []string{"text/html", "text/html; charset=utf-8", "text/html; charset=windows-1252"} {
+		t.Run(mediaType, func(t *testing.T) {
 			ancestor := newMIME("application/octet-stream", "", nil)
 			parent := newMIME("text/plain", ".txt", nil).alias("text/x-plain")
 			parent.parent = ancestor
 			leaf := newMIME("text/html", ".html", nil).alias("application/x-html")
 			leaf.parent = parent
-			first, second := leaf.cloneHierarchy(charset), leaf.cloneHierarchy(charset)
+			first, second := leaf.cloneHierarchy(mediaType), leaf.cloneHierarchy(mediaType)
 			original, other := leaf, second
 			for got := first; got != nil; got = got.parent {
 				if original == nil || other == nil {
@@ -21,8 +21,8 @@ func TestCloneHierarchyIsolation(t *testing.T) {
 				}
 
 				want := original.mime
-				if got == first && charset != "" {
-					want += "; charset=" + charset
+				if got == first {
+					want = mediaType
 				}
 
 				if got.mime != want || got.extension != original.extension || !slices.Equal(got.aliases, original.aliases) {

@@ -109,25 +109,26 @@ func latin(content []byte) string {
 	return "iso-8859-1"
 }
 
-func FromXML(content []byte) string {
-	if cset := fromXML(content); cset != "" {
-		return cset
+func FromXML(content []byte) (label string, raw []byte) {
+	if cset := fromXML(content); len(cset) != 0 {
+		return "", cset
 	}
 
-	return FromPlain(content)
+	return FromPlain(content), nil
 }
-func fromXML(s scan.Bytes) string {
+
+func fromXML(s scan.Bytes) []byte {
 	xml := []byte("<?xml")
 	lxml := len(xml)
 	for {
 		s.TrimLWS()
 		if len(s) <= lxml {
-			return ""
+			return nil
 		}
 
 		i, k := s.Search(xml, 0)
 		if i == -1 {
-			return ""
+			return nil
 		}
 
 		s.Advance(i + k)
@@ -136,25 +137,25 @@ func fromXML(s scan.Bytes) string {
 		for hasMore {
 			aName, aVal, hasMore = markup.GetAnAttribute(&s)
 			if scan.Bytes(aName).Match([]byte("encoding"), 0) != -1 && len(aVal) != 0 {
-				return charsetString(aVal)
+				return aVal
 			}
 		}
 	}
 }
 
-func FromHTML(content []byte) string {
+func FromHTML(content []byte) (label string, raw []byte) {
 	if cset := FromBOM(content); cset != "" {
-		return cset
+		return cset, nil
 	}
 
-	if cset := fromHTML(content); cset != "" {
-		return cset
+	if cset := fromHTML(content); len(cset) != 0 {
+		return "", cset
 	}
 
-	return FromPlain(content)
+	return FromPlain(content), nil
 }
 
-func fromHTML(s scan.Bytes) string {
+func fromHTML(s scan.Bytes) []byte {
 	const (
 		dontKnow = iota
 		doNeedPragma
@@ -169,29 +170,34 @@ func fromHTML(s scan.Bytes) string {
 		}
 
 		if len(s) <= lmeta {
-			return ""
+			return nil
 		}
 
 		if s.Match(body, scan.IgnoreCase) != -1 {
-			return ""
+			return nil
 		}
 
 		if s.Match(meta, scan.IgnoreCase) == -1 {
-			s = s[1:]
+			i := bytes.IndexByte(s[1:], '<')
+			if i == -1 {
+				return nil
+			}
+
+			s = s[i+1:]
 			continue
 		}
 
 		s = s[lmeta:]
 		c := s.Pop()
 		if c == 0 || (!scan.ByteIsWS(c) && c != '/') {
-			return ""
+			return nil
 		}
 
 		var seen uint8
 		gotPragma := false
 		needPragma := dontKnow
 
-		charset := ""
+		var charset []byte
 		var aNameB, aValB []byte
 		hasMore := true
 		for hasMore {
@@ -227,12 +233,12 @@ func fromHTML(s scan.Bytes) string {
 					gotPragma = true
 				}
 			case 2:
-				charset = charsetString(extractCharsetFromMeta(scan.Bytes(aValB)))
+				charset = extractCharsetFromMeta(scan.Bytes(aValB))
 				if len(charset) != 0 {
 					needPragma = doNeedPragma
 				}
 			case 4:
-				charset = charsetString(aValB)
+				charset = aValB
 				needPragma = doNotNeedPragma
 			}
 		}
@@ -277,21 +283,4 @@ func extractCharsetFromMeta(s scan.Bytes) []byte {
 
 		return bytes.TrimSpace(s.PopUntil(';', '\t', '\n', '\x0c', '\r', ' '))
 	}
-}
-
-func charsetString(raw []byte) string {
-	switch string(raw) {
-	case "utf-8":
-		return "utf-8"
-	case "UTF-8":
-		return "UTF-8"
-	case "iso-8859-1":
-		return "iso-8859-1"
-	case "ISO-8859-1":
-		return "ISO-8859-1"
-	case "windows-1252":
-		return "windows-1252"
-	}
-
-	return string(raw)
 }

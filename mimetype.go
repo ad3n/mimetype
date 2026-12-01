@@ -36,9 +36,9 @@ func Detect(in []byte) *MIME {
 }
 
 func DetectReader(r io.Reader) (*MIME, error) {
-	m, charset, err := detectReader(r)
-	if charset != "" {
-		m = m.cloneHierarchy(charset)
+	m, mediaType, err := detectReader(r)
+	if mediaType != "" {
+		m = m.cloneHierarchy(mediaType)
 	}
 
 	return m, err
@@ -53,18 +53,18 @@ func DetectType(in []byte) (mediaType, extension string) {
 	mu.RLock()
 	defer mu.RUnlock()
 
-	m, charset := root.matchType(in, l)
-	if charset != "" {
-		return mimeWithCharset(m.mime, charset), m.extension
+	m, detectedType := root.matchType(in, l)
+	if detectedType != "" {
+		return detectedType, m.extension
 	}
 
 	return m.mime, m.extension
 }
 
 func DetectReaderType(r io.Reader) (mediaType, extension string, err error) {
-	m, charset, err := detectReader(r)
-	if charset != "" {
-		return mimeWithCharset(m.mime, charset), m.extension, err
+	m, detectedType, err := detectReader(r)
+	if detectedType != "" {
+		return detectedType, m.extension, err
 	}
 
 	return m.mime, m.extension, err
@@ -117,8 +117,8 @@ func detectReader(r io.Reader) (*MIME, string, error) {
 		in = bytes.Clone(in)
 	}
 
-	m, charset := root.matchType(in, l)
-	return m, charset, nil
+	m, mediaType := root.matchType(in, l)
+	return m, mediaType, nil
 }
 
 func DetectFile(path string) (*MIME, error) {
